@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 
 namespace imu {
 namespace {
@@ -131,12 +132,13 @@ void EkfFilter::observe(const ImuSample& s) {
   zuptSpan_ = window_.back().t - window_.front().t;
   if (zuptSpan_ < p_.zuptWindowS) return;
 
-  for (const WindowSample& sample : window_) {
-    if (std::abs(sample.accel.norm() - kGravity) > p_.zuptAccelTol) return;
-  }
+  const auto off_gravity = [this](const WindowSample& sample) {
+    return std::abs(sample.accel.norm() - kGravity) > p_.zuptAccelTol;
+  };
+  if (std::any_of(window_.begin(), window_.end(), off_gravity)) return;
 
-  Vec3 sum;
-  for (const WindowSample& sample : window_) sum += sample.gyro;
+  const Vec3 sum = std::accumulate(window_.begin(), window_.end(), Vec3{},
+                                   [](const Vec3& acc, const WindowSample& sample) { return acc + sample.gyro; });
   zuptMean_ = sum / static_cast<double>(window_.size());
   // Per-axis std, not |gyro| against zuptGyroStd: a constant rest bias such as 0.013 rad/s
   // is larger than that gate and must still count as still. A mean at or above stillRate is
@@ -153,7 +155,7 @@ void EkfFilter::observe(const ImuSample& s) {
     sq.y += d.y * d.y;
     sq.z += d.z * d.z;
   }
-  const double n = static_cast<double>(window_.size());
+  const auto n = static_cast<double>(window_.size());
   stationary_ = std::sqrt(sq.x / n) < p_.zuptGyroStd && std::sqrt(sq.y / n) < p_.zuptGyroStd &&
                 std::sqrt(sq.z / n) < p_.zuptGyroStd;
 }
