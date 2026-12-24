@@ -21,6 +21,7 @@ find_package(Threads REQUIRED)
 
 add_library(imu_core STATIC
   src/filters.cpp
+  src/mag_calibration.cpp
   src/simulator.cpp
   src/evaluation.cpp
   src/stream_format.cpp

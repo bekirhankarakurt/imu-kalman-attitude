@@ -1,4 +1,4 @@
-set(IMU_TESTS test_math test_stream_format test_filters test_accuracy test_net test_app)
+set(IMU_TESTS test_math test_stream_format test_filters test_mag_calibration test_accuracy test_net test_app)
 
 foreach(name ${IMU_TESTS})
   add_executable(${name} ${name}.cpp test_main.cpp)
