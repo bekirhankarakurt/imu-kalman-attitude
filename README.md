@@ -110,6 +110,8 @@ imu_attitude [options]
 | `--columns LIST` | `ax,ay,az,gx,gy,gz` | CSV layout: `t`, `tms`, `ax ay az`, `gx gy gz`, `mx my mz`, `skip` |
 | `--gyro-deg` / `--accel-g` | off | Input gyro in deg/s / accel in g |
 | `--no-mag` | off | Ignore magnetometer data |
+| `--calibrate-mag PATH` | - | Fit a hard/soft-iron calibration to the source, write it to `PATH` and exit |
+| `--mag-cal PATH` | - | Apply a calibration written by `--calibrate-mag` |
 | `--duration S` | `30` | Simulated seconds; `0` runs until Ctrl-C |
 | `--rate HZ` | `100` | Simulator rate; replay rate for files without timestamps |
 | `--profile NAME` | `sway` | Simulated motion: `static`, `sway`, `aggressive` |
@@ -166,6 +168,16 @@ echo "0.0,0.0,9.81,0.0,0.0,0.1" > /dev/udp/127.0.0.1/5555
 head -2 estimates.csv   # t,truth_roll,truth_pitch,truth_yaw,complementary_roll,...,ekf_yaw (degrees)
 ```
 
+**6. Calibrate the magnetometer** (recording made while slowly turning the phone through as many orientations as possible, away from steel and electronics)
+
+```bash
+COLS=ax,ay,az,gx,gy,gz,mx,my,mz
+./build/imu_attitude --source file --file tumble.csv --columns $COLS --calibrate-mag mag.cal
+./build/imu_attitude --source udp --columns $COLS --mag-cal mag.cal
+```
+
+With `--source udp` the calibration step collects live samples until Ctrl-C instead. See [Magnetometer calibration](#magnetometer-calibration) for the model and the reported quality.
+
 ## Architecture
 
 ```text
@@ -189,9 +201,17 @@ Design trade-offs:
 - **Error-state, not full-state.** The nominal quaternion is propagated by integration and the filter estimates a 3-D body-frame rotation error plus bias, so the covariance stays 6x6 and the unit-norm constraint is never violated.
 - **Gravity as a vector measurement.** The EKF uses the normalised accelerometer vector (Jacobian `[g_b]x`), not Euler angles, so there is no gimbal-lock singularity in the update.
 - **Adaptive accelerometer trust.** All filters scale or skip the accelerometer correction when `|a|` deviates from 1 g (up to 0.4 g taper). This protects against linear acceleration at the cost of slower correction during hard manoeuvres.
-- **Yaw needs a magnetometer while moving.** Without one, yaw still drifts during motion: gravity does not observe the gyro bias about the up axis. Whenever the device rests, the EKF zero-angular-rate update (ZUPT) treats the mean raw gyro over a short window as that bias and learns all three components, including z. Heading is then held at whatever yaw the filter started with; it is not pulled toward magnetic north. On the static no-magnetometer profile (60 s, seed 1) the uncorrected bias walks that unknown initial heading (truth yaw is 30 deg) through 14.2 deg yaw RMSE and leaves a 0.50 deg/s bias error. With ZUPT the heading stays put, so absolute yaw RMSE is 29.7 deg, and the bias error falls to 0.055 deg/s (z component under 0.1 deg/s; drift about the held heading under 3 deg). `--no-zupt` restores the drifting behaviour. The magnetometer, when present, is a tilt-compensated heading only (no hard/soft-iron calibration; calibrate on the phone if heading is off).
+- **Yaw needs a magnetometer while moving.** Without one, yaw still drifts during motion: gravity does not observe the gyro bias about the up axis. Whenever the device rests, the EKF zero-angular-rate update (ZUPT) treats the mean raw gyro over a short window as that bias and learns all three components, including z. Heading is then held at whatever yaw the filter started with; it is not pulled toward magnetic north. On the static no-magnetometer profile (60 s, seed 1) the uncorrected bias walks that unknown initial heading (truth yaw is 30 deg) through 14.2 deg yaw RMSE and leaves a 0.50 deg/s bias error. With ZUPT the heading stays put, so absolute yaw RMSE is 29.7 deg, and the bias error falls to 0.055 deg/s (z component under 0.1 deg/s; drift about the held heading under 3 deg). `--no-zupt` restores the drifting behaviour. The magnetometer, when present, is used as a tilt-compensated heading only.
 - **Single-threaded HTTP.** One request at a time with a 1 s read timeout: plenty for a polling viewer, not a general web server.
 - **Heading convention.** World frame is x = magnetic north, y = west, z = up; angles are ZYX Euler (roll, pitch, yaw).
+
+### Magnetometer calibration
+
+Magnetised parts of the device shift the readings by a constant offset (hard iron) and nearby soft-magnetic material stretches them (soft iron), so readings taken in all orientations lie on an ellipsoid instead of a sphere. `--calibrate-mag` fits that ellipsoid by linear least squares and stores `corrected = S (raw - h)`, with `S` scaled to determinant 1 so the field keeps its unit.
+
+The report contains the RMS error of the field magnitude before and after calibration, and a coverage figure: three times the smallest variance of the calibrated directions along any axis, 0 when they lie in one plane and 1 for a uniformly covered sphere. No file is written, and the exit code is 1, when there are fewer than 50 samples, when coverage is below 0.1 or the equations are ill-conditioned (for example the phone was only turned flat on a table), when the best fit is not an ellipsoid, or when the calibrated magnitude error exceeds 10%.
+
+`S` is symmetric: magnetometer readings alone cannot reveal a rotation between the magnetometer and accelerometer axes, so such a misalignment stays in the heading.
 
 ## Data formats
 
@@ -202,10 +222,20 @@ Design trade-offs:
 | `t` / `tms` | timestamp (optional) | s / ms |
 | `ax` `ay` `az` | accelerometer | m/s^2 (`--accel-g`: g) |
 | `gx` `gy` `gz` | gyroscope | rad/s (`--gyro-deg`: deg/s) |
-| `mx` `my` `mz` | magnetometer (optional, all three) | any (only direction is used) |
+| `mx` `my` `mz` | magnetometer (optional, all three) | any (only direction is used; with `--mag-cal`, the unit it was calibrated in) |
 | `skip` | ignored field | - |
 
 Fields are separated by `,` `;` or tab. Header lines, short lines and non-numeric values are skipped and counted. Extra trailing fields are ignored. Several lines per UDP datagram are accepted (include a timestamp column in that case).
+
+### Calibration file
+
+Text written by `--calibrate-mag`, `S` in row-major order:
+
+```text
+imu-mag-calibration-v1
+hard_iron hx hy hz
+soft_iron s11 s12 s13 s21 s22 s23 s31 s32 s33
+```
 
 ### `GET /api/state`
 
@@ -228,6 +258,7 @@ ctest --test-dir build --output-on-failure
 | `test_math` | Quaternion/Euler conversions, rotation vectors, matrix inverse |
 | `test_stream_format` | Column layouts, delimiters, units, malformed lines |
 | `test_filters` | Initialisation, convergence, gating, timestamp handling, EKF bias estimate, ZUPT rest detector |
+| `test_mag_calibration` | Recovery of a known distortion with and without noise, EKF heading before and after, rejection of degenerate data, file round trip |
 | `test_accuracy` | RMSE against simulated ground truth for sway, aggressive and static motion, with and without magnetometer; ZUPT z-bias and yaw drift on static no-magnetometer; EKF vs open-loop gyro; simulator determinism |
 | `test_net` | JSON, HTTP routing and loopback server, UDP source |
 | `test_app` | CLI parsing, end-to-end runs, file replay, CSV logging, error paths |
@@ -242,7 +273,7 @@ CI builds with GCC and Clang (warnings as errors), runs the whole suite again un
 
 **Roll/pitch look inverted or scaled wrongly.** The app is probably reporting deg/s or g; use `--gyro-deg` / `--accel-g`.
 
-**Yaw drifts.** Expected without a magnetometer while the device is moving. At rest the EKF learns the gyro bias (ZUPT) and holds the heading it had when it stopped; that heading is still arbitrary until a magnetometer is available. Enable it in the app and include `mx,my,mz` in `--columns` to hold yaw while moving. Near steel or electronics the heading will be biased. Use `--no-zupt` to turn the rest update off.
+**Yaw drifts.** Expected without a magnetometer while the device is moving. At rest the EKF learns the gyro bias (ZUPT) and holds the heading it had when it stopped; that heading is still arbitrary until a magnetometer is available. Enable it in the app and include `mx,my,mz` in `--columns` to hold yaw while moving. Near steel or electronics the heading will be biased; a constant offset that moves with the device can be removed with `--calibrate-mag` (recipe 6). Use `--no-zupt` to turn the rest update off.
 
 **Viewer is empty or says "disconnected".** Open the URL printed at start-up. To view from another device use `--bind 0.0.0.0` (there is no authentication; use trusted networks only).
 
@@ -256,6 +287,7 @@ CI builds with GCC and Clang (warnings as errors), runs the whole suite again un
 ├── include/imu/
 │   ├── math.hpp              Vec3, Quat, Euler, small fixed-size Mat
 │   ├── filters.hpp           complementary, Mahony, error-state EKF, FilterBank
+│   ├── mag_calibration.hpp  hard/soft-iron ellipsoid fit and calibration file
 │   ├── simulator.hpp         deterministic IMU simulator with ground truth
 │   ├── evaluation.hpp        RMSE accumulator
 │   ├── stream_format.hpp     CSV column layout and line parser
@@ -277,7 +309,7 @@ CI builds with GCC and Clang (warnings as errors), runs the whole suite again un
 - [x] Complementary, Mahony and error-state EKF with gyro bias
 - [x] Simulator with ground truth and accuracy tests
 - [x] UDP CSV streaming, file replay, live 3D viewer
-- [ ] Magnetometer hard/soft-iron calibration
+- [x] Magnetometer hard/soft-iron calibration
 - [ ] Accelerometer bias and linear-acceleration modelling in the EKF
 - [ ] WebSocket push instead of polling
 - [x] Static analysis, CodeQL, coverage, API docs and tagged releases
