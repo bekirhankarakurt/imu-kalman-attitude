@@ -33,4 +33,4 @@ cppcheck --enable=warning,style,performance,portability --error-exitcode=1 --inl
 
 - Small, logical commits with plain imperative messages ("Add X", "Fix Y"), no prefixes or trailers.
 - Describe what changed and why in the pull request, and update `README.md` and `CHANGELOG.md` when user-visible behaviour changes.
-- CI (GCC, Clang, sanitizers, static analysis) must be green.
+- CI (GCC, Clang, macOS, sanitizers, static analysis) must be green.

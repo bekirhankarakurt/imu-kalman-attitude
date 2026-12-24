@@ -8,7 +8,7 @@ Real-time roll/pitch/yaw from a phone's IMU over UDP, using a complementary filt
 [![Release](https://img.shields.io/github/v/release/bekirhankarakurt/imu-kalman-attitude)](https://github.com/bekirhankarakurt/imu-kalman-attitude/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C.svg)](https://en.cppreference.com/w/cpp/17)
-[![Platform](https://img.shields.io/badge/platform-Linux-lightgrey.svg)](#requirements)
+[![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS-lightgrey.svg)](#requirements)
 
 ![Terminal demo of imu_attitude on simulated motion](docs/demo.gif)
 
@@ -69,8 +69,8 @@ With a phone ([Android setup](#using-a-phone)):
 
 | Item | Version |
 |---|---|
-| OS | Linux (POSIX sockets; macOS should work but is not tested in CI) |
-| Compiler | GCC >= 9 or Clang >= 10 with C++17 |
+| OS | Linux or macOS (POSIX sockets); both are built and tested in CI, prebuilt archives are Linux only |
+| Compiler | GCC >= 9, Clang >= 10 or a current Apple Clang, with C++17 |
 | CMake | >= 3.16 |
 | Libraries | none (pthreads from the C library) |
 | Phone (optional) | Android with a free sensor-streaming app that sends CSV over UDP |
@@ -263,7 +263,7 @@ ctest --test-dir build --output-on-failure
 | `test_net` | JSON, HTTP routing and loopback server, UDP source |
 | `test_app` | CLI parsing, end-to-end runs, file replay, CSV logging, error paths |
 
-CI builds with GCC and Clang (warnings as errors), runs the whole suite again under ASan + UBSan, runs cppcheck and clang-tidy (`.clang-tidy`), CodeQL, and publishes a line-coverage report and Doxygen API docs to GitHub Pages.
+CI builds and tests with GCC and Clang on Linux and Apple Clang on macOS (warnings as errors), runs the whole suite again under ASan + UBSan, runs cppcheck and clang-tidy (`.clang-tidy`), CodeQL, and publishes a line-coverage report and Doxygen API docs to GitHub Pages.
 
 ## Troubleshooting / FAQ
 
@@ -313,7 +313,7 @@ CI builds with GCC and Clang (warnings as errors), runs the whole suite again un
 - [ ] Accelerometer bias and linear-acceleration modelling in the EKF
 - [ ] WebSocket push instead of polling
 - [x] Static analysis, CodeQL, coverage, API docs and tagged releases
-- [ ] macOS job in CI
+- [x] macOS job in CI
 
 ## License
 
