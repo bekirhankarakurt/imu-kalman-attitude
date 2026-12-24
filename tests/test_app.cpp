@@ -1,4 +1,5 @@
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -67,6 +68,10 @@ TEST(cli_rejects_bad_input) {
   CHECK(!parse({"--gyro-bias", "1,2"}).error.empty());
   CHECK(!parse({"--source", "file"}).error.empty());
   CHECK(!parse({"--profile", "wild"}).error.empty());
+  CHECK(!parse({"--calibrate-mag", ""}).error.empty());
+  CHECK(!parse({"--mag-cal", ""}).error.empty());
+  CHECK(!parse({"--calibrate-mag", "a", "--mag-cal", "b"}).error.empty());
+  CHECK(!parse({"--calibrate-mag", "a", "--no-mag"}).error.empty());
 }
 
 TEST(run_simulation_prints_accuracy_table) {
@@ -110,6 +115,75 @@ TEST(run_writes_log_and_replays_it_from_file) {
   CHECK(firstRow.rfind("0.0000,,,,", 0) == 0);
   static_cast<void>(std::remove(csv.c_str()));
   static_cast<void>(std::remove(log.c_str()));
+}
+
+TEST(run_calibrates_the_magnetometer_and_applies_the_result) {
+  const std::string tumble = tempPath("tumble.csv");
+  const std::string level = tempPath("level.csv");
+  const std::string cal = tempPath("app_mag.cal");
+  const std::string log = tempPath("mag_log.csv");
+  static_cast<void>(std::remove(cal.c_str()));
+
+  // Field of 50 uT with a hard-iron offset of (30, 40, -10), seen from evenly spread directions.
+  {
+    std::ofstream f(tumble);
+    for (int i = 0; i < 400; ++i) {
+      const double z = -1.0 + 2.0 * (i + 0.5) / 400.0;
+      const double r = std::sqrt(1.0 - z * z);
+      const double a = 2.4 * i;
+      f << "0,0,9.81,0,0,0," << 30.0 + 50.0 * r * std::cos(a) << ',' << 40.0 + 50.0 * r * std::sin(a) << ','
+        << -10.0 + 50.0 * z << '\n';
+    }
+  }
+  // Lying flat with x towards magnetic north: field (30, 0, -40), so yaw is 0.
+  {
+    std::ofstream f(level);
+    for (int i = 0; i < 100; ++i) f << "0,0,9.81,0,0,0,60,40,-50\n";
+  }
+
+  Options o;
+  o.source = SourceKind::File;
+  o.columns = "ax,ay,az,gx,gy,gz,mx,my,mz";
+  o.quiet = true;
+  o.file = level;
+  o.calibrateMagPath = cal;
+  Outcome r = runWith(o);
+  CHECK(r.code == 1);
+  CHECK(r.err.find("poor coverage") != std::string::npos);
+  CHECK(!std::ifstream(cal).good());
+
+  o.file = tumble;
+  r = runWith(o);
+  CHECK(r.code == 0);
+  CHECK(r.out.find("calibration from 400 samples") != std::string::npos);
+  CHECK(r.out.find("field strength     50.000") != std::string::npos);
+  CHECK(std::ifstream(cal).good());
+
+  const auto loggedYaw = [&](const std::string& calibration) {
+    Options replay = o;
+    replay.file = level;
+    replay.calibrateMagPath.clear();
+    replay.magCalPath = calibration;
+    replay.logPath = log;
+    CHECK(runWith(replay).code == 0);
+    std::ifstream in(log);
+    std::string line, last;
+    while (std::getline(in, line)) last = line;
+    return std::stod(last.substr(last.rfind(',') + 1));
+  };
+  // Uncalibrated the horizontal reading is (60, 40): yaw is off by atan2(40, 60) = 33.7 deg.
+  CHECK_NEAR(std::abs(loggedYaw("")), 33.7, 0.5);
+  CHECK_NEAR(loggedYaw(cal), 0.0, 0.05);
+
+  o.columns = "ax,ay,az,gx,gy,gz";
+  r = runWith(o);
+  CHECK(r.code == 1);
+  CHECK(r.err.find("no magnetometer data") != std::string::npos);
+
+  o.calibrateMagPath.clear();
+  o.magCalPath = tempPath("missing.cal");
+  CHECK(runWith(o).code == 1);
+  for (const std::string& path : {tumble, level, cal, log}) static_cast<void>(std::remove(path.c_str()));
 }
 
 TEST(run_reports_errors) {

@@ -29,6 +29,8 @@ struct Options {
   double accelNoise{0.005};
   double magNoise{0.4};
   bool noMag{false};
+  std::string magCalPath;        ///< calibration applied to every magnetometer reading
+  std::string calibrateMagPath;  ///< fit a calibration from the source and write it here
   bool realtime{false};
   std::optional<std::uint16_t> httpPort;
   std::string bindAddress{"127.0.0.1"};
