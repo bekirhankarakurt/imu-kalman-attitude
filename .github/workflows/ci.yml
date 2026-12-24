@@ -24,6 +24,20 @@ jobs:
       - name: Smoke run
         run: ./build/imu_attitude --duration 10 --print-hz 0.5
 
+  macos:
+    name: macOS (Apple Clang)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DIMU_WARNINGS_AS_ERRORS=ON
+      - name: Build
+        run: cmake --build build -j
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+      - name: Smoke run
+        run: ./build/imu_attitude --duration 10 --print-hz 0.5
+
   sanitizers:
     name: ASan + UBSan
     runs-on: ubuntu-latest
