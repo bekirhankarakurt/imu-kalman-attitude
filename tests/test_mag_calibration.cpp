@@ -65,6 +65,15 @@ std::vector<Vec3> measure(const std::vector<Vec3>& directions, double noise, uns
   return out;
 }
 
+/// Readings filling a cube instead of lying on a surface.
+std::vector<Vec3> cube(int n, unsigned seed) {
+  std::mt19937_64 rng(seed);
+  std::uniform_real_distribution<double> side(-40.0, 40.0);
+  std::vector<Vec3> out;
+  for (int i = 0; i < n; ++i) out.push_back({side(rng), side(rng), side(rng)});
+  return out;
+}
+
 void checkRecovered(const MagFitResult& fit, double offsetTol, double matrixTol) {
   CHECK(fit.error == MagFitError::None);
   CHECK(fit.calibration.has_value());
@@ -177,12 +186,8 @@ TEST(non_ellipsoid_data_is_rejected) {
   }
   checkRejected(hyperboloid, MagFitError::NotEllipsoid);
 
-  // Readings filling a cube: an ellipsoid fits them best, but badly.
-  std::mt19937_64 rng(1);
-  std::uniform_real_distribution<double> side(-40.0, 40.0);
-  std::vector<Vec3> cube;
-  for (int i = 0; i < 600; ++i) cube.push_back({side(rng), side(rng), side(rng)});
-  checkRejected(cube, MagFitError::PoorFit);
+  // An ellipsoid is the best quadric for a filled cube, but a bad one.
+  checkRejected(cube(600, 1), MagFitError::PoorFit);
 
   std::vector<Vec3> broken = measure(spiral(100, -1.0, 1.0), 0.0, 1);
   broken[10].y = std::numeric_limits<double>::quiet_NaN();

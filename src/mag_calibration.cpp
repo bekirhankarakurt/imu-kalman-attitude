@@ -6,6 +6,7 @@
 #include <fstream>
 #include <iomanip>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 
 namespace imu {
@@ -83,13 +84,12 @@ struct Sphere {
 [[nodiscard]] Sphere enclosing(const std::vector<Vec3>& samples) noexcept {
   const auto n = static_cast<double>(samples.size());
   Sphere s;
-  for (std::size_t i = 0; i < samples.size(); ++i) s.centre += samples[i] / n;
-  double sum = 0.0;
-  for (std::size_t i = 0; i < samples.size(); ++i) {
-    const Vec3 d = samples[i] - s.centre;
-    sum += dot(d, d) / n;
-  }
-  s.radius = std::sqrt(sum);
+  s.centre = std::accumulate(samples.begin(), samples.end(), Vec3{}) / n;
+  const double sum = std::accumulate(samples.begin(), samples.end(), 0.0, [&s](double acc, const Vec3& m) {
+    const Vec3 d = m - s.centre;
+    return acc + dot(d, d);
+  });
+  s.radius = std::sqrt(sum / n);
   return s;
 }
 
