@@ -1,4 +1,5 @@
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <fstream>
 #include <limits>
@@ -70,6 +71,7 @@ std::vector<Vec3> cube(int n, unsigned seed) {
   std::mt19937_64 rng(seed);
   std::uniform_real_distribution<double> side(-40.0, 40.0);
   std::vector<Vec3> out;
+  out.reserve(static_cast<std::size_t>(n));
   for (int i = 0; i < n; ++i) out.push_back({side(rng), side(rng), side(rng)});
   return out;
 }
