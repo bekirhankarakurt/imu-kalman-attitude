@@ -43,6 +43,8 @@ Input
   --gyro-deg              gyro columns are deg/s (default rad/s)
   --accel-g               accel columns are in g (default m/s^2)
   --no-mag                ignore magnetometer data
+  --calibrate-mag PATH    fit a hard/soft-iron calibration to the source, write it to PATH and exit
+  --mag-cal PATH          apply a calibration written by --calibrate-mag
 
 Simulator
   --duration S            simulated seconds, 0 = run forever (default 30)
@@ -116,6 +118,12 @@ ParseResult parseArgs(const std::vector<std::string>& args) {
       o.columns = v;
     } else if (a == "--bind") {
       o.bindAddress = v;
+    } else if (a == "--calibrate-mag") {
+      if (v.empty()) return fail("--calibrate-mag needs a path");
+      o.calibrateMagPath = v;
+    } else if (a == "--mag-cal") {
+      if (v.empty()) return fail("--mag-cal needs a path");
+      o.magCalPath = v;
     } else if (a == "--log") {
       o.logPath = v;
     } else if (a == "--profile") {
@@ -160,6 +168,8 @@ ParseResult parseArgs(const std::vector<std::string>& args) {
   }
 
   if (o.source == SourceKind::File && o.file.empty() && !o.help) r.error = "--source file needs --file PATH";
+  if (!o.calibrateMagPath.empty() && (o.noMag || !o.magCalPath.empty()) && !o.help)
+    r.error = "--calibrate-mag cannot be combined with --no-mag or --mag-cal";
   return r;
 }
 

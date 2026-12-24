@@ -7,12 +7,15 @@
 #include <exception>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "imu/evaluation.hpp"
 #include "imu/http_server.hpp"
+#include "imu/mag_calibration.hpp"
 #include "imu/sources.hpp"
 #include "imu/state.hpp"
 
@@ -62,6 +65,42 @@ std::size_t rejectedOf(const SampleSource& s) {
   return 0;
 }
 
+/// Fits a calibration to every magnetometer reading of the source and writes it to a file.
+int calibrateMag(const std::string& path, SampleSource& source, std::ostream& out, std::ostream& err,
+                 const std::atomic<bool>& stop) {
+  std::vector<Vec3> readings;
+  Frame frame;
+  while (!stop.load() && source.next(frame))
+    if (frame.imu.mag) readings.push_back(*frame.imu.mag);
+  if (readings.empty()) {
+    err << "error: magnetometer calibration: no magnetometer data; include mx,my,mz in --columns\n";
+    return 1;
+  }
+
+  const MagFitResult fit = fitMagCalibration(readings);
+  const MagFitQuality& q = fit.quality;
+  if (!fit.calibration) {
+    err << "error: magnetometer calibration: " << toString(fit.error) << " (" << q.samples << " samples)\n";
+    return 1;
+  }
+  saveMagCalibration(path, *fit.calibration);
+
+  const Vec3& h = fit.calibration->hardIron;
+  const Mat3& s = fit.calibration->softIron;
+  out << "magnetometer calibration from " << q.samples << " samples\n";
+  out << "hard iron       " << fixed(h.x, 3, 9) << ' ' << fixed(h.y, 3, 9) << ' ' << fixed(h.z, 3, 9) << '\n';
+  for (std::size_t i = 0; i < 3; ++i) {
+    out << (i == 0 ? "soft iron       " : "                ") << fixed(s(i, 0), 4, 9) << ' ' << fixed(s(i, 1), 4, 9)
+        << ' ' << fixed(s(i, 2), 4, 9) << '\n';
+  }
+  out << "field strength  " << fixed(q.fieldStrength, 3, 9) << '\n';
+  out << "magnitude error " << fixed(100.0 * q.rawSpread, 2) << "% raw, " << fixed(100.0 * q.residual, 2)
+      << "% calibrated\n";
+  out << "coverage        " << fixed(q.coverage, 2) << " (0 = one plane, 1 = whole sphere)\n";
+  out << "written to " << path << '\n';
+  return 0;
+}
+
 }  // namespace
 
 int run(const Options& o, std::ostream& out, std::ostream& err, const std::atomic<bool>& stop) {
@@ -80,10 +119,14 @@ int run(const Options& o, std::ostream& out, std::ostream& err, const std::atomi
       fmt.columns = std::move(cols.columns);
     }
 
+    std::optional<MagCalibration> magCal;
+    if (!o.magCalPath.empty()) magCal = loadMagCalibration(o.magCalPath);
+
     const bool realtime = o.realtime || (o.httpPort && o.source != SourceKind::Udp);
     std::unique_ptr<SampleSource> source = makeSource(o, fmt, realtime, stop);
     if (const auto* udp = dynamic_cast<const UdpSource*>(source.get()))
       out << "listening for UDP CSV on port " << udp->port() << '\n';
+    if (!o.calibrateMagPath.empty()) return calibrateMag(o.calibrateMagPath, *source, out, err, stop);
 
     FilterBank::Config cfg;
     cfg.mahony.kp = o.kp;
@@ -126,6 +169,7 @@ int run(const Options& o, std::ostream& out, std::ostream& err, const std::atomi
 
     while (!stop.load() && source->next(frame)) {
       if (o.noMag) frame.imu.mag.reset();
+      if (magCal && frame.imu.mag) frame.imu.mag = magCal->apply(*frame.imu.mag);
       bank.update(frame.imu);
       const double t = frame.imu.t;
       if (samples > 0 && t > lastT) {
